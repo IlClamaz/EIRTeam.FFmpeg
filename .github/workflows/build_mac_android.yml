@@ -58,6 +58,8 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/25.2.9519653"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           sed -i.bak 's/--enable-gpl//g; s/--enable-x264//g; s/--enable-x265//g; s/--enable-lame//g' Makefile
+          (cd ffmpeg-kit && ./android.sh --disable-arm-v7a --disable-arm-v7a-neon --disable-x86 --disable-x86-64 --enable-android-media-codec --enable-android-zlib --no-archive) || true
+          test -d ffmpeg-kit/prebuilt/android-arm64/ffmpeg/lib/pkgconfig
           make gdextension PLATFORM=android TARGET_ARCH=arm64-v8a
 
       - name: Show ffmpeg-kit build.log on failure
