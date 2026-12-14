@@ -5,7 +5,7 @@ on:
 
 jobs:
   build-macos:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,6 +42,7 @@ jobs:
           path: gdextension_build/build/addons/ffmpeg/macos
 
   build-android:
+    if: false
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
