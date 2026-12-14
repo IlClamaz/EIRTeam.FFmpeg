@@ -1,0 +1,218 @@
+name: Build All Platforms
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - ".github/workflows/build_all_platforms.yml"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit or branch to build (84ea333 = Godot 4.7 GDExtension fix)"
+        type: string
+        default: "84ea333"
+        required: false
+      build_windows:
+        description: "Build Windows (win64)"
+        type: boolean
+        default: true
+      build_linux:
+        description: "Build Linux (linux64)"
+        type: boolean
+        default: true
+      build_macos:
+        description: "Build macOS (universal arm64 + x86_64)"
+        type: boolean
+        default: true
+      build_android:
+        description: "Build Android (arm64-v8a)"
+        type: boolean
+        default: true
+
+jobs:
+  build-windows:
+    if: github.event_name == 'push' || inputs.build_windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: false
+
+      - name: Checkout target ref & submodules
+        shell: bash
+        run: |
+          TARGET_REF="${{ inputs.ref }}"
+          TARGET_REF="${TARGET_REF:-84ea333}"
+          git checkout "$TARGET_REF"
+          git submodule sync --recursive
+          git submodule update --init --force --depth=1 --recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install scons & download FFmpeg LGPL (win64)
+        shell: pwsh
+        run: |
+          python -m pip install scons==4.4.0
+          curl.exe -sL -o ffmpeg-win64.tar.xz "https://github.com/EIRTeam/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-godot.tar.xz"
+          tar -xf ffmpeg-win64.tar.xz
+          $dir = Get-ChildItem -Directory -Filter "ffmpeg-master-latest-*" | Select-Object -First 1
+          Rename-Item $dir.FullName "ffmpeg-prebuilt"
+
+      - name: Build GDExtension (Windows debug & release)
+        shell: pwsh
+        run: |
+          cd gdextension_build
+          scons platform=windows target=template_release ffmpeg_path=../ffmpeg-prebuilt debug_symbols=no
+          scons platform=windows target=template_debug ffmpeg_path=../ffmpeg-prebuilt debug_symbols=no
+          Remove-Item build/addons/ffmpeg/* -Recurse -Include *.exp,*.lib,*.pdb -Force -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-windows
+          path: gdextension_build/build/addons/ffmpeg
+
+  build-linux:
+    if: github.event_name == 'push' || inputs.build_linux
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: false
+
+      - name: Checkout target ref & submodules
+        run: |
+          TARGET_REF="${{ inputs.ref }}"
+          TARGET_REF="${TARGET_REF:-84ea333}"
+          git checkout "$TARGET_REF"
+          git submodule sync --recursive
+          git submodule update --init --force --depth=1 --recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install scons & download FFmpeg LGPL (linux64)
+        run: |
+          python -m pip install scons==4.4.0
+          wget -q -O ffmpeg-linux64.tar.xz "https://github.com/EIRTeam/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-lgpl-godot.tar.xz"
+          tar -xf ffmpeg-linux64.tar.xz
+          mv ffmpeg-master-latest-* ffmpeg-prebuilt
+
+      - name: Build GDExtension (Linux debug & release)
+        run: |
+          cd gdextension_build
+          scons platform=linux target=template_release ffmpeg_path=../ffmpeg-prebuilt debug_symbols=no
+          scons platform=linux target=template_debug ffmpeg_path=../ffmpeg-prebuilt debug_symbols=no
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-linux
+          path: gdextension_build/build/addons/ffmpeg
+
+  build-macos:
+    if: github.event_name == 'push' || inputs.build_macos
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: false
+
+      - name: Checkout target ref & submodules
+        run: |
+          TARGET_REF="${{ inputs.ref }}"
+          TARGET_REF="${TARGET_REF:-84ea333}"
+          git checkout "$TARGET_REF"
+          git submodule sync --recursive
+          git submodule update --init --force --depth=1 --recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies & scons
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install autoconf automake libtool pkg-config curl cmake gperf groff texinfo yasm nasm bison autogen git wget meson ninja guile
+          python -m pip install scons==4.4.0
+
+      - name: Build FFmpeg & GDExtension (macOS universal)
+        run: |
+          sed -i.bak 's/--enable-gpl//g; s/--enable-x264//g; s/--enable-x265//g; s/--enable-lame//g' Makefile
+          make gdextension PLATFORM=macos
+
+      - name: Show ffmpeg-kit build.log on failure
+        if: failure()
+        run: tail -n 120 ffmpeg-kit/build.log || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-macos
+          path: gdextension_build/build/addons/ffmpeg
+
+  build-android:
+    if: github.event_name == 'push' || inputs.build_android
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: false
+
+      - name: Checkout target ref & submodules
+        run: |
+          TARGET_REF="${{ inputs.ref }}"
+          TARGET_REF="${TARGET_REF:-84ea333}"
+          git checkout "$TARGET_REF"
+          git submodule sync --recursive
+          git submodule update --init --force --depth=1 --recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies & scons
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake libtool pkg-config curl cmake gperf groff texinfo yasm nasm bison autogen git wget meson ninja-build rapidjson-dev
+          python -m pip install scons==4.4.0
+
+      - name: Install NDK r25c & r23c and Build FFmpeg & GDExtension (Android arm64-v8a)
+        run: |
+          export ANDROID_SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install "ndk;25.2.9519653" "ndk;23.2.8568313" > /dev/null
+          export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/25.2.9519653"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          sed -i.bak 's/--enable-gpl//g; s/--enable-x264//g; s/--enable-x265//g; s/--enable-lame//g' Makefile
+          (cd ffmpeg-kit && ./android.sh --disable-arm-v7a --disable-arm-v7a-neon --disable-x86 --disable-x86-64 --enable-android-media-codec --enable-android-zlib --no-archive) || true
+          test -d ffmpeg-kit/prebuilt/android-arm64/ffmpeg/lib/pkgconfig
+          make gdextension PLATFORM=android TARGET_ARCH=arm64-v8a
+
+      - name: Show ffmpeg-kit build.log on failure
+        if: failure()
+        run: tail -n 120 ffmpeg-kit/build.log || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-android
+          path: gdextension_build/build/addons/ffmpeg
+
+  package-all:
+    needs: [build-windows, build-linux, build-macos, build-android]
+    if: always() && (needs.build-windows.result == 'success' || needs.build-linux.result == 'success' || needs.build-macos.result == 'success' || needs.build-android.result == 'success')
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ffmpeg-*
+          path: dist/addons/ffmpeg
+          merge-multiple: true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-all-platforms
+          path: dist
