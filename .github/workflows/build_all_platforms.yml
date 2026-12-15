@@ -1,11 +1,6 @@
 name: Build All Platforms
 
 on:
-  push:
-    branches:
-      - master
-    paths:
-      - ".github/workflows/build_all_platforms.yml"
   workflow_dispatch:
     inputs:
       ref:
@@ -16,11 +11,11 @@ on:
       build_windows:
         description: "Build Windows (win64)"
         type: boolean
-        default: true
+        default: false
       build_linux:
         description: "Build Linux (linux64)"
         type: boolean
-        default: true
+        default: false
       build_macos:
         description: "Build macOS (universal arm64 + x86_64)"
         type: boolean
@@ -28,14 +23,16 @@ on:
       build_android:
         description: "Build Android (arm64-v8a)"
         type: boolean
-        default: true
+        default: false
       macos_runner:
         description: "macOS runner label"
         type: choice
-        default: "macos-14"
+        default: "macos-15-intel"
         options:
-          - "macos-14"
           - "macos-15-intel"
+          - "macos-26"
+          - "macos-26-intel"
+          - "macos-15"
 
 jobs:
   build-windows:
@@ -123,7 +120,7 @@ jobs:
 
   build-macos:
     if: github.event_name == 'push' || inputs.build_macos
-    runs-on: ${{ inputs.macos_runner || 'macos-14' }}
+    runs-on: ${{ inputs.macos_runner || 'macos-15-intel' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
