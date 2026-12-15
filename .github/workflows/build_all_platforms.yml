@@ -29,6 +29,13 @@ on:
         description: "Build Android (arm64-v8a)"
         type: boolean
         default: true
+      macos_runner:
+        description: "macOS runner label"
+        type: choice
+        default: "macos-14"
+        options:
+          - "macos-14"
+          - "macos-15-intel"
 
 jobs:
   build-windows:
@@ -116,7 +123,8 @@ jobs:
 
   build-macos:
     if: github.event_name == 'push' || inputs.build_macos
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.macos_runner || 'macos-14' }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -137,12 +145,31 @@ jobs:
 
       - name: Install dependencies & scons
         run: |
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install autoconf automake libtool pkg-config curl cmake gperf groff texinfo yasm nasm bison autogen git wget meson ninja guile
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          export HOMEBREW_NO_INSTALL_CLEANUP=1
+          PKGS=""
+          for tool in autoconf automake pkg-config nasm yasm cmake; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              PKGS="$PKGS $tool"
+            fi
+          done
+          if ! command -v glibtoolize >/dev/null 2>&1; then
+            PKGS="$PKGS libtool"
+          fi
+          if [ -n "$PKGS" ]; then
+            echo "Installing missing Homebrew packages:$PKGS"
+            brew install $PKGS
+          else
+            echo "All required build tools already installed."
+          fi
           python -m pip install scons==4.4.0
 
       - name: Build FFmpeg & GDExtension (macOS universal)
         run: |
           sed -i.bak 's/--enable-gpl//g; s/--enable-x264//g; s/--enable-x265//g; s/--enable-lame//g' Makefile
+          (cd ffmpeg-kit && ./macos.sh --target=10.12 --enable-macos-avfoundation --no-framework) || true
+          test -f ffmpeg-kit/prebuilt/apple-macos-arm64/ffmpeg/lib/pkgconfig/libavcodec.pc
+          test -f ffmpeg-kit/prebuilt/apple-macos-x86_64/ffmpeg/lib/pkgconfig/libavcodec.pc
           make gdextension PLATFORM=macos
 
       - name: Show ffmpeg-kit build.log on failure
